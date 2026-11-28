@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.log
+
+# Secrets and generated local state (written by `npm run bootstrap`)
+.env
+.flagsight/

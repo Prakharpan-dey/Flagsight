@@ -1,0 +1,31 @@
+{
+  "name": "flagsight",
+  "private": true,
+  "description": "Experiment-aware observability for Flagsmith: per-variant OpenTelemetry metrics and traces, with guardrails fed back into Flagsmith Experimentation.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "stack:up": "docker compose -f deploy/docker-compose.yml up -d",
+    "stack:down": "docker compose -f deploy/docker-compose.yml down",
+    "bootstrap": "tsx scripts/bootstrap.ts",
+    "doctor": "tsx scripts/doctor.ts",
+    "build": "npm run build -w @flagsight/flagsmith-otel",
+    "test": "npm test -w @flagsight/flagsmith-otel",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "demo": "npm run dev -w checkout-demo",
+    "demo:fixed": "npm run dev -w checkout-demo -- --fixed",
+    "loadgen": "npm run loadgen -w checkout-demo --",
+    "report": "npm run report -w checkout-demo --"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
