@@ -1,0 +1,26 @@
+{
+  "name": "checkout-demo",
+  "private": true,
+  "description": "Demo shop running a Flagsmith experiment (classic vs one-click checkout), instrumented with Flagsight",
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "loadgen": "tsx scripts/loadgen.ts",
+    "report": "tsx scripts/report.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@flagsight/flagsmith-otel": "*",
+    "@flagsmith/nodejs": "^9.4.0",
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/auto-instrumentations-node": "^0.55.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "^0.57.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.57.0",
+    "@opentelemetry/resources": "^1.30.0",
+    "@opentelemetry/sdk-metrics": "^1.30.0",
+    "@opentelemetry/sdk-node": "^0.57.0",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21"
+  }
+}

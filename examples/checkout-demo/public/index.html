@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Flagsight demo shop</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f5f2;
+      --card: #fff;
+      --ink: #1d1b22;
+      --muted: #6b6775;
+      --line: #e4e1ea;
+      --line-strong: #8f88a0;
+      /* Fill for primary buttons (white text on it) vs. accent used as text on the card. */
+      --accent: #6633ff;
+      --accent-ink: #5b2be0;
+      --on-accent: #fff;
+      --bad: #c0392b;
+      --ok: #1e7a46;
+      --focus: #5b2be0;
+      --selection: #e2d9ff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg: #15131a;
+        --card: #1f1c26;
+        --ink: #eeeaf5;
+        --muted: #a49eb2;
+        --line: #312c3b;
+        --line-strong: #776f88;
+        --accent: #6633ff;
+        --accent-ink: #b39dff;
+        --bad: #ff8a7a;
+        --ok: #6fd39a;
+        --focus: #b39dff;
+        --selection: #3d2f73;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    ::selection { background: var(--selection); color: var(--ink); }
+    body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+    main { max-width: 32.5rem; margin: clamp(1rem, 6vh, 3rem) auto; padding: 0 1rem; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; }
+
+    /* Type scale: 0.875 / 1 / 1.75 rem. */
+    h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 0.25rem; }
+    .muted { color: var(--muted); font-size: 0.875rem; }
+    code { font-size: 0.875em; }
+    .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin: 0 0 1.25rem; }
+
+    .lines { list-style: none; margin: 0; padding: 0; }
+    .lines li, .total { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+    .total { border-bottom: 0; font-weight: 700; margin: 0; }
+    .price { font-variant-numeric: tabular-nums; }
+
+    .badge { display: inline-block; font-size: 0.875rem; line-height: 1.4; padding: 0 0.5rem; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--ink); }
+
+    .actions { margin-top: 1.25rem; }
+    .step { margin: 0 0 0.5rem; min-height: 1.3125rem; } /* reserved even when empty, so the card never jumps */
+    .step strong { color: var(--ink); font-weight: 600; }
+    button { font: inherit; font-weight: 600; min-height: 3rem; padding: 0.75rem 1.125rem; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; width: 100%; transition: filter 120ms ease-out, background-color 120ms ease-out; }
+    button + button { margin-top: 0.5rem; }
+    button.secondary { background: transparent; color: var(--accent-ink); border-color: var(--accent-ink); }
+    button:hover:not(:disabled) { filter: brightness(1.08); }
+    button.secondary:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--accent-ink) 10%, transparent); }
+    button:active:not(:disabled) { filter: brightness(0.94); }
+    button:disabled, button[aria-busy='true'] { cursor: progress; opacity: 0.85; }
+    button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+
+    .notice { margin: 0.75rem 0 0; min-height: 1.5rem; }
+    .notice:empty { margin: 0; min-height: 0; }
+    #status { color: var(--muted); }
+    #status.ok { color: var(--ok); font-weight: 600; }
+    #error { color: var(--bad); font-weight: 600; }
+
+    footer { margin-top: 1rem; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="card" aria-labelledby="title">
+    <h1 id="title">Checkout</h1>
+    <p class="meta muted">
+      <span>Shopper <code id="user"></code></span>
+      <span>Variant <span class="badge" id="flow">loading…</span></span>
+    </p>
+
+    <ul class="lines" aria-label="Order items">
+      <li><span>Toggle Wars tee</span><span class="price">$25</span></li>
+      <li><span>Feature flag mug</span><span class="price">$12</span></li>
+    </ul>
+    <p class="total"><span>Total</span><span class="price">$37</span></p>
+
+    <!-- Messages sit above the action they explain. Progress and success are polite; errors are announced at once. -->
+    <p id="status" class="notice" role="status" aria-live="polite"></p>
+    <p id="error" class="notice" role="alert"></p>
+    <div class="actions">
+      <p id="step" class="step muted"></p>
+      <div id="actions"></div>
+    </div>
+  </section>
+  <footer class="muted">
+    Demo app for Flagsight. Latency and errors are simulated. The variant comes from a Flagsmith experiment on <code>checkout_flow</code>.
+  </footer>
+</main>
+<script>
+  let user;
+  try { user = localStorage.getItem('flagsight-user'); } catch {}
+  if (!user) {
+    user = 'browser-' + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem('flagsight-user', user); } catch {}
+  }
+  document.getElementById('user').textContent = user;
+
+  const statusEl = document.getElementById('status');
+  const errorEl = document.getElementById('error');
+  const actions = document.getElementById('actions');
+  const flowEl = document.getElementById('flow');
+  const headers = { 'x-user-id': user, 'content-type': 'application/json' };
+
+  function say(message, kind) {
+    statusEl.className = 'notice' + (kind === 'ok' ? ' ok' : '');
+    statusEl.textContent = kind === 'error' ? '' : message;
+    errorEl.textContent = kind === 'error' ? message : '';
+  }
+
+  const stepEl = document.getElementById('step');
+
+  /** Shows which step of the checkout the shopper is on, e.g. step(1, 2, 'Review your order'). */
+  function step(n, of, label) {
+    stepEl.innerHTML = label ? (of > 1 ? `Step ${n} of ${of}: <strong></strong>` : '<strong></strong>') : '';
+    if (label) stepEl.querySelector('strong').textContent = label;
+  }
+
+  function makeButton(label, { secondary = false, onClick }) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    if (secondary) b.className = 'secondary';
+    if (onClick) b.addEventListener('click', onClick);
+    return b;
+  }
+
+  /** Replaces the action area with the given buttons; returns the first. */
+  function show(...buttons) {
+    actions.replaceChildren(...buttons);
+    return buttons[0];
+  }
+
+  // Shown while the checkout loads, so the card keeps its height and doesn't jump when the real button arrives.
+  function placeholder() {
+    const b = makeButton('Loading checkout…', {});
+    b.disabled = true;
+    b.setAttribute('aria-busy', 'true');
+    return show(b);
+  }
+
+  async function placeOrder(event) {
+    const b = event.currentTarget;
+    if (b.disabled) return; // one order per click: a second click while busy is ignored
+    b.disabled = true;
+    b.setAttribute('aria-busy', 'true');
+    b.textContent = 'Placing order…';
+    say('Placing your order…');
+    let ok = false;
+    try {
+      const res = await fetch('/api/checkout', { method: 'POST', headers, body: '{}' });
+      ok = res.ok;
+    } catch {
+      ok = false;
+    }
+    if (ok) {
+      step(0, 0, '');
+      say('Order placed. Thanks!', 'ok');
+      // A fresh visit keeps the same shopper id, so the same variant: a new order, not a new experiment arm.
+      show(makeButton('Start a new order', { secondary: true, onClick: load }));
+      return;
+    }
+    b.disabled = false;
+    b.removeAttribute('aria-busy');
+    b.textContent = 'Try again';
+    say('Payment failed. Nothing was charged. Please try again.', 'error');
+  }
+
+  function render(flow) {
+    flowEl.textContent = flow;
+    if (flow === 'one_click') {
+      step(1, 1, 'Pay with your saved card');
+      show(makeButton('Buy now with one click', { onClick: placeOrder }));
+    } else {
+      step(1, 2, 'Review your order');
+      show(makeButton('Continue to payment', {
+        onClick: () => {
+          step(2, 2, 'Pay with your saved card');
+          const b = show(makeButton('Place order', { onClick: placeOrder }));
+          b.focus(); // keep keyboard users on the next step
+        },
+      }));
+    }
+  }
+
+  async function load() {
+    flowEl.textContent = 'loading…';
+    step(0, 0, '');
+    placeholder();
+    say('');
+    try {
+      const res = await fetch('/api/checkout/summary', { headers });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.flow) throw new Error('summary failed');
+      say('');
+      render(body.flow);
+    } catch {
+      flowEl.textContent = 'unavailable';
+      say('Checkout failed to load. Check your connection and try again.', 'error');
+      show(makeButton('Reload checkout', { secondary: true, onClick: load }));
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>
