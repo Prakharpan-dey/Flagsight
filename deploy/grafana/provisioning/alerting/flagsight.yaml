@@ -1,0 +1,110 @@
+apiVersion: 1
+
+# Alerts are scoped to a variant: each compares a variant with control on the same flag, so the old
+# variant's errors can never keep an alert firing after you switch (cf. Flagsmith's "When Canary Alerts Go Wrong").
+# The `flagsmith_feature` / `flagsmith_environment` labels make Flagsmith's Feature Health mark the flag unhealthy.
+
+contactPoints:
+  - orgId: 1
+    name: flagsmith-feature-health
+    receivers:
+      - uid: flagsmith-feature-health
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: $FLAGSIGHT_FEATURE_HEALTH_URL
+          httpMethod: POST
+
+policies:
+  - orgId: 1
+    receiver: flagsmith-feature-health
+    group_by: ['alertname', 'flagsmith_feature']
+    group_wait: 10s
+    group_interval: 30s
+    repeat_interval: 4h
+
+groups:
+  - orgId: 1
+    name: flagsight-variant-health
+    folder: Flagsight
+    interval: 20s
+    rules:
+      - uid: flagsight-latency-regression
+        title: Variant p95 latency regression
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          flagsmith_environment: Development
+        annotations:
+          summary: A variant's p95 latency is over 1.25x control's
+          description: "Variant {{ .Labels.feature_flag_result_variant }} of {{ .Labels.flagsmith_feature }} has p95 latency {{ printf \"%.2f\" .Values.A.Value }}x control's (last 2 minutes)."
+          runbook_url: http://localhost:3000/d/flagsight
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                label_join(
+                  histogram_quantile(0.95, sum by (le, feature_flag_key, feature_flag_result_variant)
+                    (rate(flagsmith_variant_request_duration_seconds_bucket{feature_flag_result_variant!~"control|__.*"}[2m])))
+                  / on (feature_flag_key) group_left
+                  histogram_quantile(0.95, sum by (le, feature_flag_key)
+                    (rate(flagsmith_variant_request_duration_seconds_bucket{feature_flag_result_variant="control"}[2m])))
+                , "flagsmith_feature", "", "feature_flag_key")
+                and on (feature_flag_key, feature_flag_result_variant)
+                sum by (feature_flag_key, feature_flag_result_variant)
+                  (rate(flagsmith_variant_requests_total{feature_flag_result_variant!~"control|__.*"}[2m])) > 0.5
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [1.25] }
+
+      - uid: flagsight-error-regression
+        title: Variant error rate regression
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: OK
+        labels:
+          flagsmith_environment: Development
+        annotations:
+          summary: A variant fails more than twice as often as control
+          description: "Variant {{ .Labels.feature_flag_result_variant }} of {{ .Labels.flagsmith_feature }} error rate is {{ printf \"%.1f\" .Values.A.Value }}x control's (last 2 minutes)."
+          runbook_url: http://localhost:3000/d/flagsight
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                label_join(
+                  (sum by (feature_flag_key, feature_flag_result_variant) (rate(flagsmith_variant_errors_total{feature_flag_result_variant!~"control|__.*"}[2m]))
+                    / sum by (feature_flag_key, feature_flag_result_variant) (rate(flagsmith_variant_requests_total{feature_flag_result_variant!~"control|__.*", flagsight_outcome!="aborted"}[2m])))
+                  / on (feature_flag_key) group_left
+                  clamp_min(
+                    sum by (feature_flag_key) (rate(flagsmith_variant_errors_total{feature_flag_result_variant="control"}[2m]))
+                    / sum by (feature_flag_key) (rate(flagsmith_variant_requests_total{feature_flag_result_variant="control", flagsight_outcome!="aborted"}[2m]))
+                  , 0.005)
+                , "flagsmith_feature", "", "feature_flag_key")
+                and on (feature_flag_key, feature_flag_result_variant)
+                sum by (feature_flag_key, feature_flag_result_variant)
+                  (rate(flagsmith_variant_requests_total{feature_flag_result_variant!~"control|__.*"}[2m])) > 0.5
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [2] }

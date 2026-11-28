@@ -1,0 +1,894 @@
+{
+  "uid": "flagsight",
+  "title": "Flagsight: variant health",
+  "description": "Per-variant latency, errors and traffic for Flagsmith flags, Flagsmith's own experiment verdicts (guardrails included), and traces filtered by variant.",
+  "tags": [
+    "flagsight",
+    "flagsmith",
+    "opentelemetry"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "annotations": {
+    "list": [
+      {
+        "name": "Flagsmith flag changes",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "iconColor": "#a855f7",
+        "target": {
+          "type": "tags",
+          "tags": [
+            "flagsmith"
+          ],
+          "matchAny": true,
+          "limit": 100
+        }
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "flag",
+        "label": "Flag",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(flagsmith_variant_requests_total, feature_flag_key)",
+          "refId": "flag"
+        },
+        "definition": "label_values(flagsmith_variant_requests_total, feature_flag_key)",
+        "refresh": 2,
+        "current": {
+          "text": "checkout_flow",
+          "value": "checkout_flow"
+        }
+      },
+      {
+        "name": "variant",
+        "label": "Variant (traces)",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(flagsmith_variant_requests_total{feature_flag_key=\"$flag\"}, feature_flag_result_variant)",
+          "refId": "variant"
+        },
+        "definition": "label_values(flagsmith_variant_requests_total{feature_flag_key=\"$flag\"}, feature_flag_result_variant)",
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "At a glance: each variant vs control (last 5 minutes)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 103
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "p95 latency vs control",
+      "description": "Variant p95 divided by control p95. Red at 1.25x or more: the same threshold as the latency alert.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "expr": "histogram_quantile(0.95, sum by (le, feature_flag_result_variant) (rate(flagsmith_variant_request_duration_seconds_bucket{feature_flag_key=\"$flag\", feature_flag_result_variant!~\"control|__.*\"}[5m]))) / scalar(histogram_quantile(0.95, sum by (le) (rate(flagsmith_variant_request_duration_seconds_bucket{feature_flag_key=\"$flag\", feature_flag_result_variant=\"control\"}[5m]))))",
+          "legendFormat": "{{feature_flag_result_variant}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:×",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1.25
+              }
+            ]
+          },
+          "mappings": [],
+          "noValue": "Waiting for traffic"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "horizontal"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Error rate vs control",
+      "description": "Variant error rate divided by control error rate (control floored at 0.5%). Red at 2x or more: the same threshold as the error alert.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "expr": "(sum by (feature_flag_result_variant) (rate(flagsmith_variant_errors_total{feature_flag_key=\"$flag\", feature_flag_result_variant!~\"control|__.*\"}[5m])) / sum by (feature_flag_result_variant) (rate(flagsmith_variant_requests_total{feature_flag_key=\"$flag\", feature_flag_result_variant!~\"control|__.*\", flagsight_outcome!=\"aborted\"}[5m]))) / scalar(clamp_min(sum(rate(flagsmith_variant_errors_total{feature_flag_key=\"$flag\", feature_flag_result_variant=\"control\"}[5m])) / sum(rate(flagsmith_variant_requests_total{feature_flag_key=\"$flag\", feature_flag_result_variant=\"control\", flagsight_outcome!=\"aborted\"}[5m])), 0.005))",
+          "legendFormat": "{{feature_flag_result_variant}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:×",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          },
+          "mappings": [],
+          "noValue": "Waiting for traffic"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "horizontal"
+      }
+    },
+    {
+      "id": 9,
+      "type": "alertlist",
+      "title": "Alerts sent to Flagsmith Feature Health",
+      "description": "Variant-scoped alerts. While one fires, Flagsmith marks the flag Unhealthy; when it resolves, the flag goes back to healthy. Nothing is switched off automatically.",
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "viewMode": "list",
+        "groupMode": "default",
+        "showInstances": false,
+        "sortOrder": 1,
+        "maxItems": 10,
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "normal": true,
+          "error": true,
+          "noData": false
+        },
+        "alertInstanceLabelFilter": "",
+        "folder": null,
+        "dashboardAlerts": false,
+        "alertName": "Variant"
+      }
+    },
+    {
+      "type": "row",
+      "title": "Request health by variant (OpenTelemetry)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 100
+    },
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "p95 latency by variant",
+      "description": "95th percentile duration of requests that evaluated $flag, split by the variant each request was served.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "control"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "one_click"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "__.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8F88A0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, feature_flag_result_variant) (rate(flagsmith_variant_request_duration_seconds_bucket{feature_flag_key=\"$flag\"}[$__rate_interval])))",
+          "legendFormat": "{{feature_flag_result_variant}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Error rate by variant",
+      "description": "Share of requests that failed (5xx or exception), by variant.",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "control"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "one_click"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "__.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8F88A0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (feature_flag_result_variant) (rate(flagsmith_variant_errors_total{feature_flag_key=\"$flag\"}[$__rate_interval])) / sum by (feature_flag_result_variant) (rate(flagsmith_variant_requests_total{feature_flag_key=\"$flag\", flagsight_outcome!=\"aborted\"}[$__rate_interval]))",
+          "legendFormat": "{{feature_flag_result_variant}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Requests per second by variant",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "control"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "one_click"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "__.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8F88A0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (feature_flag_result_variant) (rate(flagsmith_variant_requests_total{feature_flag_key=\"$flag\"}[$__rate_interval]))",
+          "legendFormat": "{{feature_flag_result_variant}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "bargauge",
+      "title": "Traffic split (evaluations, current range)",
+      "description": "Check the split matches the experiment's configuration. A big imbalance means something is wrong with bucketing or identity.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "control"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "one_click"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "__.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8F88A0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "expr": "sum by (feature_flag_result_variant) (increase(flagsmith_evaluations_total{feature_flag_key=\"$flag\"}[$__range])) / scalar(sum(increase(flagsmith_evaluations_total{feature_flag_key=\"$flag\"}[$__range])))",
+          "legendFormat": "{{feature_flag_result_variant}}"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Experiment verdicts, computed by Flagsmith (guardrails included)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 101
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Flagsmith experiment results per metric",
+      "description": "Read from Flagsmith's experiment results API by Flagsight's results exporter. Lift and the 95% credible interval are vs control. If the interval crosses 0, the result is inconclusive whatever the chance to win says. The Flagsmith dashboard shows only the primary metric; this table shows guardrails too.",
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "lift",
+          "instant": true,
+          "format": "table",
+          "expr": "max by (flagsmith_metric_name, flagsmith_metric_role, feature_flag_result_variant) (flagsmith_experiment_lift)"
+        },
+        {
+          "refId": "low",
+          "instant": true,
+          "format": "table",
+          "expr": "max by (flagsmith_metric_name, flagsmith_metric_role, feature_flag_result_variant) (flagsmith_experiment_ci_low)"
+        },
+        {
+          "refId": "high",
+          "instant": true,
+          "format": "table",
+          "expr": "max by (flagsmith_metric_name, flagsmith_metric_role, feature_flag_result_variant) (flagsmith_experiment_ci_high)"
+        },
+        {
+          "refId": "p",
+          "instant": true,
+          "format": "table",
+          "expr": "max by (flagsmith_metric_name, flagsmith_metric_role, feature_flag_result_variant) (flagsmith_experiment_chance_to_win)"
+        },
+        {
+          "refId": "verdict",
+          "instant": true,
+          "format": "table",
+          "expr": "max by (flagsmith_metric_name, flagsmith_metric_role, feature_flag_result_variant) (flagsmith_experiment_verdict)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "flagsmith_metric_role": 0,
+              "flagsmith_metric_name": 1,
+              "feature_flag_result_variant": 2,
+              "Value #lift": 3,
+              "Value #low": 4,
+              "Value #high": 5,
+              "Value #p": 6,
+              "Value #verdict": 7
+            },
+            "renameByName": {
+              "flagsmith_metric_role": "Role",
+              "flagsmith_metric_name": "Metric",
+              "feature_flag_result_variant": "Variant",
+              "Value #lift": "Lift vs control",
+              "Value #low": "95% CI low",
+              "Value #high": "95% CI high",
+              "Value #p": "Chance to beat control",
+              "Value #verdict": "Verdict"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Lift vs control|95% CI low|95% CI high"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Chance to beat control"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Verdict"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "No clear difference",
+                        "color": "yellow",
+                        "index": 1
+                      },
+                      "1": {
+                        "text": "Better than control",
+                        "color": "green",
+                        "index": 0
+                      },
+                      "-1": {
+                        "text": "Worse than control",
+                        "color": "red",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Role"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "primary": {
+                        "text": "Primary",
+                        "index": 0
+                      },
+                      "guardrail": {
+                        "text": "Guardrail",
+                        "index": 1
+                      },
+                      "goal": {
+                        "text": "Goal",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Variant"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Metric"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Role",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "type": "row",
+      "title": "Traces for the selected variant (Tempo)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "id": 102
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Recent traces: $flag = $variant",
+      "description": "Every request is tagged on its server span with flagsmith.flag.<key>.variant. Click a trace ID to open it, including Flagsmith's own server spans.",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "limit": 20,
+          "tableType": "traces",
+          "query": "{ span.flagsmith.flag.$flag.variant = \"$variant\" && kind = server }"
+        }
+      ]
+    }
+  ]
+}
