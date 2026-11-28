@@ -1,0 +1,81 @@
+# Flagsight local stack: self-hosted Flagsmith + OpenTelemetry Collector + Tempo + Prometheus + Grafana.
+# Start:   docker compose -f deploy/docker-compose.yml up -d
+# Stop:    docker compose -f deploy/docker-compose.yml down        (add -v to delete all data)
+# Requires Docker Compose 2.24+ (for `include` with overrides and optional env files).
+name: flagsight
+
+include:
+  - path:
+      - flagsmith/docker-compose.yml
+      - flagsmith/override.yml
+
+volumes:
+  tempo-data:
+  prometheus-data:
+  grafana-data:
+
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.116.1
+    restart: unless-stopped
+    command: ['--config=/etc/otelcol/config.yaml']
+    volumes:
+      - ./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - 4317:4317 # OTLP gRPC (host apps)
+      - 4318:4318 # OTLP HTTP (host apps)
+    depends_on:
+      - tempo
+      - prometheus
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    restart: unless-stopped
+    user: '0' # local demo: lets Tempo write to the named volume
+    command: ['-config.file=/etc/tempo/tempo.yaml']
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - 3200:3200
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-otlp-receiver
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      # Host port 9595: Windows/Hyper-V often reserves 9000-9199. Inside Docker it is still prometheus:9090.
+      - 9595:9090
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-flagsight}
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
+      # The Flagsmith Feature Health webhook for the alert contact point. `npm run bootstrap` writes it to deploy/.env.
+      FLAGSIGHT_FEATURE_HEALTH_URL: ${FLAGSIGHT_FEATURE_HEALTH_URL:-http://flagsmith:8000/api/v1/feature-health/not-configured}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - 3000:3000
+    networks:
+      default:
+        aliases:
+          # Dotted name so Flagsmith accepts it as the Grafana integration URL (see flagsmith/override.yml).
+          - grafana.flagsight.test
+    depends_on:
+      - prometheus
+      - tempo

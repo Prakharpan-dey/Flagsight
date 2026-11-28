@@ -1,0 +1,25 @@
+# Flagsight additions to the vendored Flagsmith compose file.
+# - Sends Flagsmith's own traces and logs to the OTel Collector (supported since Flagsmith v2.227/v2.228).
+# - Optionally loads "Flagsmith on Flagsmith" settings written by `npm run bootstrap`,
+#   which switch on the dashboard's Feature Health UI (hidden by default on open source).
+x-flagsight-otel: &flagsight-otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_TRACING_EXCLUDED_URL_PATHS: health/liveness,health/readiness
+  # Flagsmith rejects integration URLs on private networks (SSRF protection). Allow only the
+  # Grafana container on this Compose network, so the Grafana annotations integration can reach it.
+  # (Flagsmith's URL validator also needs a dotted hostname, hence the alias set in ../docker-compose.yml.)
+  SSRF_ALLOWED_HOSTS: grafana.flagsight.test
+
+services:
+  flagsmith:
+    environment:
+      <<: *flagsight-otel
+      OTEL_SERVICE_NAME: flagsmith-api
+    env_file:
+      - path: ../../.flagsight/fof.env
+        required: false
+
+  flagsmith-task-processor:
+    environment:
+      <<: *flagsight-otel
+      OTEL_SERVICE_NAME: flagsmith-task-processor
