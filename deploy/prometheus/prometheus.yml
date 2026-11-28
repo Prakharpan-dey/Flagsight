@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Metrics arrive over OTLP from the Collector. Promote service.name so queries can filter by service.
+otlp:
+  promote_resource_attributes:
+    - service.name
+
+storage:
+  tsdb:
+    out_of_order_time_window: 10m
+
+scrape_configs:
+  # Flagsmith's own Prometheus endpoint (PROMETHEUS_ENABLED=true in the upstream compose file).
+  - job_name: flagsmith
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ['flagsmith:8000']
