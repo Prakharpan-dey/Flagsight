@@ -103,8 +103,8 @@ This starts the full stack and a demo shop with a running experiment. It takes a
 **Requirements:** Docker with Compose 2.24 or later (about 3 GB of free memory), Node.js 20 or later, and free ports 3000, 3001, 3200, 4317, 4318, 8000, 8001 and 9595.
 
 ```bash
-git clone https://github.com/Prakharpan-dey/flagsight.git
-cd flagsight
+git clone https://github.com/Prakharpan-dey/Flagsight.git
+cd Flagsight
 npm install
 npm run build        # builds @flagsight/flagsmith-otel
 npm run stack:up     # Flagsmith, Collector, Tempo, Prometheus, Grafana
