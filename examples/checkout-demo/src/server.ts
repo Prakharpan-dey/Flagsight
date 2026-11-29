@@ -116,7 +116,7 @@ const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Reque
 
 app.get('/api/products', (_req, res) => {
   res.json([
-    { id: 'tee', name: 'Toggle Wars tee', price: 25 },
+    { id: 'tee', name: 'Flagsight tee', price: 25 },
     { id: 'mug', name: 'Feature flag mug', price: 12 },
   ]);
 });
