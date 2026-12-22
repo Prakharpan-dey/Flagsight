@@ -21,7 +21,8 @@
     "demo": "npm run dev -w checkout-demo",
     "demo:fixed": "npm run dev -w checkout-demo -- --fixed",
     "loadgen": "npm run loadgen -w checkout-demo --",
-    "report": "npm run report -w checkout-demo --"
+    "report": "npm run report -w checkout-demo --",
+    "gate": "npm run gate -w checkout-demo --"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

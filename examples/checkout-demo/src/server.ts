@@ -51,7 +51,12 @@ const sdk = new Flagsmith({
 });
 
 // 2. Flagsight wraps it: per-variant metrics, trace attribution and guardrail events back to Flagsmith.
-const flagsmith = instrumentFlagsmith(sdk as never, { flags: [FLAG], environment: 'Development' });
+const flagsmith = instrumentFlagsmith(sdk as never, {
+  flags: [FLAG],
+  environment: 'Development',
+  // Also report each user's share of requests slower than 250 ms (the 'Slow-request rate' guardrail).
+  guardrails: { slowThresholdMs: 250 },
+});
 
 // 3. Optional: publish Flagsmith's own experiment results (guardrails included) as metrics for Grafana.
 if (process.env.FLAGSMITH_ADMIN_API_KEY) {

@@ -6,7 +6,8 @@
     "dev": "tsx src/server.ts",
     "loadgen": "tsx scripts/loadgen.ts",
     "report": "tsx scripts/report.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "gate": "node --env-file=../../.env ../../packages/flagsmith-otel/dist/cli.cjs gate"
   },
   "dependencies": {
     "@flagsight/flagsmith-otel": "*",

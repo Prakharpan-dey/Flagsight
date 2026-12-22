@@ -1,0 +1,21 @@
+# Release criteria for the checkout_flow experiment, reviewed like code.
+# `npm run gate` reads this file; see the README's "Promotion gate" section.
+experiment:
+  flag: checkout_flow
+
+# The decision point. Before it, the gate answers "not decidable yet" (exit 3) instead of peeking.
+# The demo uses short values so a local run can reach a decision; real experiments should run at
+# least a full weekly cycle (min_runtime: 7d).
+required:
+  min_exposures: 500
+  min_runtime: 10m
+
+defaults:
+  margin: 5%      # a guardrail may get at most 5% worse
+  max_age: 2h     # older results are stale
+
+metrics:
+  "Latency guardrail (mean ms)": { margin: 5% }
+  "Slow-request rate": { margin: 10% }
+  # Error rates are small and noisy; an absolute margin of 1 point means "at most 1% more of users hit an error".
+  "Error guardrail": { margin: { absolute: 0.01 } }
