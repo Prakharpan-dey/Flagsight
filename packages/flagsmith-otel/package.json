@@ -1,41 +1,85 @@
 {
   "name": "@flagsight/flagsmith-otel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Experiment-aware OpenTelemetry instrumentation for the Flagsmith Node SDK: per-variant RED metrics, trace attribution and guardrail events for Flagsmith Experimentation.",
   "license": "Apache-2.0",
-  "keywords": ["flagsmith", "opentelemetry", "feature-flags", "experimentation", "ab-testing", "guardrails"],
+  "keywords": [
+    "flagsmith",
+    "opentelemetry",
+    "feature-flags",
+    "experimentation",
+    "ab-testing",
+    "guardrails"
+  ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-      "require": { "types": "./dist/index.d.cts", "default": "./dist/index.cjs" }
-    }
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
   },
   "bin": {
     "flagsight": "./dist/cli.cjs"
   },
   "type": "module",
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "tsup src/index.ts src/cli.ts --format esm,cjs --dts --clean",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "pretest": "npm run build"
   },
   "peerDependencies": {
-    "@flagsmith/nodejs": ">=9.1.0",
+    "@flagsmith/nodejs": "^9.1.0",
     "@opentelemetry/api": "^1.7.0"
   },
   "devDependencies": {
     "@flagsmith/nodejs": "^9.4.0",
     "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/context-async-hooks": "^1.30.0",
     "@opentelemetry/sdk-metrics": "^1.30.0",
     "@opentelemetry/sdk-trace-base": "^1.30.0",
-    "@opentelemetry/context-async-hooks": "^1.30.0",
     "@types/express": "^4.17.21",
     "express": "^4.21.2",
     "tsup": "^8.3.5",
     "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "peerDependenciesMeta": {
+    "@flagsmith/nodejs": {
+      "optional": true
+    }
+  },
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Prakharpan-dey/Flagsight.git",
+    "directory": "packages/flagsmith-otel"
+  },
+  "homepage": "https://github.com/Prakharpan-dey/Flagsight#readme",
+  "bugs": {
+    "url": "https://github.com/Prakharpan-dey/Flagsight/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { metrics, trace, type Attributes, type Meter } from '@opentelemetry/api';
 import {
   ATTR,
@@ -23,12 +24,23 @@ export interface FlagsmithClientLike {
 export interface GuardrailOptions {
   /** Send guardrail events to Flagsmith for enrolled identities. Default true. */
   enabled?: boolean;
-  /** Fraction of requests that send guardrail events (0–1). Default 1. Lower it in production to cut event volume. */
+  /**
+   * Fraction of identities (0–1) whose requests send guardrail events. Default 1. Sampling is by identity,
+   * using a stable hash, so a sampled user sends events for all their requests and their mean stays unbiased.
+   */
   sampleRate?: number;
   /** Event carrying request latency in ms. Attach a `mean` metric with expected direction `not_increase`. */
   latencyEvent?: string;
   /** Event sent when a request fails. Attach an `occurrence` metric with expected direction `not_increase`. */
   errorEvent?: string;
+  /**
+   * Requests slower than this (ms) count as slow. When set, every guardrail request also sends `slowEvent`
+   * with value 1 (slow) or 0, so a `mean` metric on it is each user's share of slow requests: a tail-latency
+   * guardrail Flagsmith can judge, since it cannot compute percentiles. Off by default.
+   */
+  slowThresholdMs?: number;
+  /** Event for the slow-request guardrail. Default `guardrail_slow`. */
+  slowEvent?: string;
 }
 
 export interface FlagsightOptions extends MetricsOptions {
@@ -38,8 +50,19 @@ export interface FlagsightOptions extends MetricsOptions {
   environment?: string;
   guardrails?: GuardrailOptions;
   meter?: Meter;
-  /** Used for guardrail sampling; injectable for tests. */
-  random?: () => number;
+}
+
+/** Stable position of an identity in [0, 1), used for per-identity sampling. */
+export function identityBucket(identity: string): number {
+  return parseInt(createHash('sha256').update(identity).digest('hex').slice(0, 8), 16) / 0x1_0000_0000;
+}
+
+/** Variant keys are short identifiers; anything else is hashed so raw values never become metric labels. */
+const VARIANT_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
+function exposureVariant(value: unknown): string {
+  if (value === undefined || value === null || value === '') return 'unknown';
+  const s = String(value);
+  return VARIANT_KEY.test(s) ? s : `v_${createHash('sha256').update(s).digest('hex').slice(0, 8)}`;
 }
 
 export interface RequestInfo {
@@ -58,19 +81,21 @@ export class InstrumentedFlagsmith {
   readonly metrics: FlagsightMetrics;
   private readonly tracer = trace.getTracer('@flagsight/flagsmith-otel');
   private readonly allowed?: Set<string>;
-  private readonly guardrails: Required<GuardrailOptions>;
-  private readonly random: () => number;
+  private readonly guardrails: Required<Omit<GuardrailOptions, 'slowThresholdMs'>> & { slowThresholdMs?: number };
 
   constructor(readonly client: FlagsmithClientLike, private readonly opts: FlagsightOptions = {}) {
     this.metrics = new FlagsightMetrics(opts.meter ?? metrics.getMeter('@flagsight/flagsmith-otel'), opts);
     this.allowed = opts.flags ? new Set(opts.flags) : undefined;
+    const sampleRate = opts.guardrails?.sampleRate ?? 1;
+    if (!(sampleRate >= 0 && sampleRate <= 1)) throw new RangeError('guardrails.sampleRate must be between 0 and 1');
     this.guardrails = {
       enabled: opts.guardrails?.enabled ?? true,
-      sampleRate: opts.guardrails?.sampleRate ?? 1,
+      sampleRate,
       latencyEvent: opts.guardrails?.latencyEvent ?? 'guardrail_latency_ms',
       errorEvent: opts.guardrails?.errorEvent ?? 'guardrail_error',
+      slowThresholdMs: opts.guardrails?.slowThresholdMs,
+      slowEvent: opts.guardrails?.slowEvent ?? 'guardrail_slow',
     };
-    this.random = opts.random ?? Math.random;
   }
 
   /** Same as the SDK call (evaluates the flag and records the exposure), plus attribution. */
@@ -84,10 +109,7 @@ export class InstrumentedFlagsmith {
   trackExposureEvent(featureName: string, opts: { identifier: string; value?: unknown; traits?: Record<string, unknown>; metadata?: Record<string, unknown> }): void {
     this.client.trackExposureEvent(featureName, opts);
     if (!opts.identifier) return;
-    this.attribute(
-      { flagKey: featureName, variant: String(opts.value ?? 'unknown'), inExperiment: true, reason: 'split' },
-      opts.identifier,
-    );
+    this.attribute({ flagKey: featureName, variant: exposureVariant(opts.value), inExperiment: true, reason: 'split' }, opts.identifier);
   }
 
   trackEvent(event: string, opts?: { identifier?: string; value?: unknown; traits?: Record<string, unknown>; metadata?: Record<string, unknown> }): void {
@@ -143,12 +165,16 @@ export class InstrumentedFlagsmith {
       this.metrics.recordRequest(ev, info.route, info.outcome, durationMs / 1000);
     }
 
-    // Guardrails: only for identities enrolled in an experiment, and never for client aborts.
+    // Guardrails: only for requests that evaluated an experiment flag for an enrolled identity (so other
+    // requests don't dilute the comparison), never for client aborts, and only for sampled identities.
     const enrolled = [...scope.evaluations.values()].some((e) => e.inExperiment);
     const g = this.guardrails;
     if (!g.enabled || !enrolled || !scope.identity || info.outcome === 'aborted') return true;
-    if (g.sampleRate < 1 && this.random() >= g.sampleRate) return true;
+    if (g.sampleRate < 1 && identityBucket(scope.identity) >= g.sampleRate) return true;
     this.client.trackEvent(g.latencyEvent, { identifier: scope.identity, value: Math.round(durationMs) });
+    if (g.slowThresholdMs !== undefined) {
+      this.client.trackEvent(g.slowEvent, { identifier: scope.identity, value: durationMs > g.slowThresholdMs ? 1 : 0 });
+    }
     if (info.outcome === 'error') this.client.trackEvent(g.errorEvent, { identifier: scope.identity });
     return true;
   }
