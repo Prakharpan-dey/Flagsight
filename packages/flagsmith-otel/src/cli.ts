@@ -135,7 +135,7 @@ function writeStepSummary(result: GateResult) {
   const file = process.env.GITHUB_STEP_SUMMARY;
   if (!file) return;
   const rows = result.checks.map((c) => `| ${c.metric} | ${c.variant} | ${c.verdict} | ${c.detail} |`).join('\n');
-  appendFileSync(file, `### Flagsight gate: ${result.status.toUpperCase()}\n\nExperiment **${result.experimentName}** (id ${result.experimentId})\n\n${result.reasons.map((r) => `- ${r}`).join('\n')}\n\n| Guardrail | Variant | Verdict | Detail |\n|---|---|---|---|\n${rows}\n`);
+  appendFileSync(file, `### Flagsight gate: ${result.status.toUpperCase()}\n\nExperiment **${result.experimentName}** (id ${result.experimentId})\n\n${[...result.reasons, ...result.warnings.map((w) => `**Warning:** ${w}`)].map((r) => `- ${r}`).join('\n')}\n\n| Guardrail | Variant | Verdict | Detail |\n|---|---|---|---|\n${rows}\n`);
 }
 
 main(process.argv.slice(2)).then(

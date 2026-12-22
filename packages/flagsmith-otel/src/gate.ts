@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ExperimentReport, MetricResult, VariantResult } from './results.js';
+import type { SplitCheck } from './srm.js';
 
 /**
  * The promotion gate: decides whether a variant may go to 100% based on its guardrail metrics.
@@ -53,6 +54,8 @@ export interface GateResult {
   asOf?: string;
   /** Why the status is what it is, most important first. */
   reasons: string[];
+  /** Checks that could not run. They don't change the status, but a pass is weaker without them. */
+  warnings: string[];
   checks: GuardrailCheck[];
 }
 
@@ -135,8 +138,9 @@ function marginFor(metric: MetricResult, config: GateConfig): Margin {
  */
 export function evaluateGate(report: ExperimentReport, config: GateConfig = {}, now: Date = new Date()): GateResult {
   const base = { experimentId: report.experimentId, experimentName: report.name, asOf: report.asOf };
+  const warnings: string[] = [];
   const done = (status: GateStatus, reasons: string[], checks: GuardrailCheck[] = []): GateResult =>
-    ({ ...base, status, exitCode: EXIT_CODES[status], reasons, checks });
+    ({ ...base, status, exitCode: EXIT_CODES[status], reasons, warnings, checks });
 
   const guardrails = report.metrics.filter((m) => isGuardrail(m.expectedDirection));
   if (guardrails.length === 0) {
@@ -157,8 +161,13 @@ export function evaluateGate(report: ExperimentReport, config: GateConfig = {}, 
   }
 
   const srmThreshold = config.srmThreshold ?? DEFAULT_SRM_THRESHOLD;
-  if (typeof report.srmPValue === 'number' && report.srmPValue < srmThreshold) {
-    return done('srm', [`sample ratio mismatch (p = ${report.srmPValue.toPrecision(2)} < ${srmThreshold}): the traffic split is broken, so no metric can be trusted`], checks);
+  if (typeof report.srmPValue !== 'number') {
+    warnings.push(`the traffic split was not checked (sample ratio mismatch): ${report.split?.skipped ?? 'Flagsmith returned no value'}`);
+  } else if (report.srmPValue < srmThreshold) {
+    const p = report.srmPValue < 1e-15 ? '< 1e-15' : `= ${report.srmPValue.toPrecision(2)}`;
+    const reasons = [`sample ratio mismatch (p ${p}, threshold ${srmThreshold}): the traffic split is broken, so no metric can be trusted`];
+    if (report.split?.arms) reasons.push(`traffic: ${describeSplit(report.split.arms)}. If the split was changed while the experiment ran, start a new experiment`);
+    return done('srm', reasons, checks);
   }
 
   const notYet: string[] = [];
@@ -193,6 +202,13 @@ export function evaluateGate(report: ExperimentReport, config: GateConfig = {}, 
     return done('undecidable', open.map((c) => `${c.metric} (${c.variant}) is ${c.verdict}: ${c.detail}${widthHint(c)}`), checks);
   }
   return done('pass', ['every guardrail stays within its margin'], checks);
+}
+
+/** "control 765 (51.0%, expected 50%), one_click 735 (49.0%, expected 50%)" */
+export function describeSplit(arms: NonNullable<SplitCheck['arms']>): string {
+  const total = arms.reduce((sum, a) => sum + a.n, 0);
+  const share = (x: number) => `${Number((x * 100).toFixed(2))}%`;
+  return arms.map((a) => `${a.arm} ${a.n} (${total ? ((a.n / total) * 100).toFixed(1) : '0.0'}%, expected ${share(a.expectedShare)})`).join(', ');
 }
 
 function smallestArm(metrics: MetricResult[]): { arm: string; n: number } | undefined {

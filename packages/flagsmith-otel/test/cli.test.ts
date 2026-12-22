@@ -16,6 +16,7 @@ const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name)
 
 let server: Server;
 let apiUrl: string;
+/** Skews the traffic split of the recorded results, as a broken assignment would. */
 let srm = false;
 
 beforeAll(async () => {
@@ -27,7 +28,7 @@ beforeAll(async () => {
     const m = /experiments\/(\d+)\/(results\/)?$/.exec(p);
     if (m && ['3', '4'].includes(m[1])) {
       body = fixture(m[2] ? `results-${m[1]}.json` : `experiment-${m[1]}.json`);
-      if (m[2] && srm) { const j = JSON.parse(body); j.results.payload.srm_p_value = 0.00001; body = JSON.stringify(j); }
+      if (m[2] && srm) { const j = JSON.parse(body); for (const x of j.results.payload.metrics) x.variants.control.n = 9000; body = JSON.stringify(j); }
     }
     if (body) res.writeHead(200, { 'content-type': 'application/json' }).end(body);
     else res.writeHead(404).end('{"detail":"Not found."}');
@@ -85,6 +86,7 @@ describe('flagsight gate', () => {
     const r = await run(['gate'], { cwd });
     expect(r.code).toBe(0);
     expect(r.stdout).toMatch(/Gate: PASS/);
+    expect(r.stdout).toMatch(/traffic split was not checked/); // experiment 3 has no rollout in the recording
   });
 
   it('exits 4 on sample ratio mismatch', async () => {
@@ -92,6 +94,7 @@ describe('flagsight gate', () => {
     try {
       const r = await run(['gate', '--experiment', '4', ...DECIDE]);
       expect(r.code).toBe(4);
+      expect(r.stdout).toMatch(/sample ratio mismatch/);
     } finally {
       srm = false;
     }

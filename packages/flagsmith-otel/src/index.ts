@@ -37,6 +37,7 @@ export {
   FLAGSMITH_MIN_IDENTITIES,
 } from './gate.js';
 export type { GateConfig, GateResult, GateStatus, GuardrailCheck, GuardrailVerdict, Margin } from './gate.js';
+export type { SplitCheck } from './srm.js';
 export { loadConfig, parseConfig, parseMargin, parseDuration, ConfigError, CONFIG_FILES } from './config.js';
 export type { FileConfig } from './config.js';
 export { applyStickyState } from './state.js';

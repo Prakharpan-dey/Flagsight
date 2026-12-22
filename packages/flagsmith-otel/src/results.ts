@@ -1,5 +1,6 @@
 import type { Meter, ObservableCallback, ObservableGauge, ObservableResult } from '@opentelemetry/api';
-import { evaluateGate, goalVerdict, formatMargin, type GateConfig, type GateResult } from './gate.js';
+import { describeSplit, evaluateGate, goalVerdict, formatMargin, type GateConfig, type GateResult } from './gate.js';
+import { checkSplit, type SplitCheck } from './srm.js';
 
 /**
  * Reads experiment results computed by Flagsmith's own Bayesian engine, including guardrail metrics.
@@ -56,7 +57,10 @@ export interface ExperimentReport {
   startedAt?: string;
   /** When Flagsmith last computed these results (ISO 8601). */
   asOf?: string;
+  /** Sample ratio mismatch p-value. Null when the check could not run; `split.skipped` says why. */
   srmPValue?: number | null;
+  /** How users split between the arms, compared with the experiment's rollout. */
+  split?: SplitCheck;
   metrics: MetricResult[];
 }
 
@@ -236,6 +240,13 @@ export function parseReport(experimentId: number, exp: Json, res: Json): Experim
         }),
     };
   });
+  const counts: Record<string, number> = {};
+  for (const m of metrics) {
+    for (const a of [...(m.control ? [{ variant: 'control', n: m.control.n }] : []), ...m.variants]) {
+      counts[a.variant] = Math.max(counts[a.variant] ?? 0, a.n);
+    }
+  }
+  const split = checkSplit(counts, exp, typeof payload?.srm_p_value === 'number' ? payload.srm_p_value : null);
   return {
     experimentId,
     name: String(exp.name ?? `experiment ${experimentId}`),
@@ -243,7 +254,8 @@ export function parseReport(experimentId: number, exp: Json, res: Json): Experim
     flag: flagName(exp),
     startedAt: exp.started_at ?? exp.start_date ?? exp.date_started ?? undefined,
     asOf: results?.as_of ?? undefined,
-    srmPValue: typeof payload?.srm_p_value === 'number' ? payload.srm_p_value : null,
+    srmPValue: split.pValue,
+    split,
     metrics,
   };
 }
@@ -258,6 +270,7 @@ export function formatReport(r: ExperimentReport, gate: GateResult = evaluateGat
   const lines = [
     `Experiment: ${r.name}  (id ${r.experimentId}, ${r.status}${r.flag ? `, flag ${r.flag}` : ''})`,
     `Results as of ${r.asOf ?? 'never (refresh needed)'}  ·  computed by Flagsmith's Bayesian engine`,
+    ...(r.split?.arms ? [`Traffic split: ${describeSplit(r.split.arms)}`] : []),
     '',
   ];
   for (const m of r.metrics) {
@@ -276,6 +289,7 @@ export function formatReport(r: ExperimentReport, gate: GateResult = evaluateGat
   }
   lines.push(`Gate: ${gate.status.toUpperCase()}`);
   for (const reason of gate.reasons) lines.push(`  - ${reason}`);
+  for (const warning of gate.warnings) lines.push(`  ! ${warning}`);
   return lines.join('\n');
 }
 
