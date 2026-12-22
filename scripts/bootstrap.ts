@@ -161,6 +161,8 @@ async function main() {
     { name: 'Purchase', aggregation: 'occurrence', direction: 'up', event: 'purchase', expected: 'increase' },
     { name: 'Latency guardrail (mean ms)', aggregation: 'mean', direction: 'down', event: 'guardrail_latency_ms', expected: 'not_increase' },
     { name: 'Error guardrail', aggregation: 'occurrence', direction: 'down', event: 'guardrail_error', expected: 'not_increase' },
+    // Share of each user's requests slower than the demo's threshold (250 ms): a tail-latency guardrail.
+    { name: 'Slow-request rate', aggregation: 'mean', direction: 'down', event: 'guardrail_slow', expected: 'not_increase' },
   ];
   const existingMetrics = list(await get(`/environments/${dev.api_key}/experiment-metrics/`));
   const metrics = [];
@@ -280,7 +282,7 @@ Done. Next:
 Flagsmith dashboard  ${FLAGSMITH}/project/${project.id}/environment/${dev.api_key}/experiments/${experiment.id}
                      (login in .flagsight/admin.env)
 Grafana              ${GRAFANA}/d/flagsight   (admin / GRAFANA_ADMIN_PASSWORD from .env)
-Prometheus           http://localhost:9595
+Prometheus           http://localhost:${process.env.PROMETHEUS_PORT ?? '9090'}
 `);
 }
 

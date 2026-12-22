@@ -12,6 +12,8 @@ if (existsSync(envPath)) process.loadEnvFile(envPath);
 const E = process.env;
 const API = (E.FLAGSMITH_API_URL ?? 'http://localhost:8000/api/v1/').replace(/\/+$/, '');
 const FLAG = E.FLAGSIGHT_FLAG ?? 'checkout_flow';
+const PROM_PORT = E.PROMETHEUS_PORT ?? '9090';
+const PROM = `http://localhost:${PROM_PORT}`;
 
 let failures = 0;
 const pass = (m: string) => console.log(`  ✅ ${m}`);
@@ -39,7 +41,7 @@ async function main() {
   for (const [name, url, fix] of [
     ['Flagsmith API', 'http://localhost:8000/health/liveness/', 'npm run stack:up'],
     ['Grafana', 'http://localhost:3000/api/health', 'npm run stack:up'],
-    ['Prometheus', 'http://localhost:9595/-/ready', 'npm run stack:up (host port 9595)'],
+    ['Prometheus', `${PROM}/-/ready`, `npm run stack:up (host port ${PROM_PORT}; set PROMETHEUS_PORT if it is taken)`],
     ['Tempo', 'http://localhost:3200/ready', 'Tempo takes ~30 s after start; else npm run stack:up'],
   ] as const) (await up(url)) ? pass(name) : fail(`${name} not reachable at ${url}`, fix);
 
@@ -92,7 +94,7 @@ async function main() {
     a && a === b ? pass(`same identity gets the same variant (${a})`) : warn(`variant check inconclusive (${a} / ${b}); a simulated error may have hit`);
   } else warn(`demo app not running at ${demo} (npm run demo)`);
   try {
-    const q = await json(`http://localhost:9595/api/v1/query?query=${encodeURIComponent('count by (feature_flag_result_variant) (flagsmith_variant_requests_total)')}`);
+    const q = await json(`${PROM}/api/v1/query?query=${encodeURIComponent('count by (feature_flag_result_variant) (flagsmith_variant_requests_total)')}`);
     q.data.result.length ? pass(`Prometheus has per-variant metrics for: ${q.data.result.map((r: any) => r.metric.feature_flag_result_variant).join(', ')}`) : warn('no per-variant metrics yet: run npm run loadgen');
   } catch {
     warn('could not query Prometheus');
