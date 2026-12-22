@@ -1,0 +1,119 @@
+{
+  "results": {
+    "as_of": "2026-11-29T14:20:26.441481Z",
+    "last_error_at": null,
+    "refresh_requested_at": "2026-11-29T14:20:26.098604Z",
+    "payload": {
+      "metrics": [
+        {
+          "variants": {
+            "control": {
+              "n": 11190,
+              "sum": 892,
+              "sum_squares": 892
+            },
+            "one_click": {
+              "n": 11189,
+              "sum": 1193,
+              "sum_squares": 1193
+            }
+          },
+          "inference": {
+            "one_click": {
+              "lift": 0.3375634782239282,
+              "ci_low": 0.2269367084921719,
+              "ci_high": 0.44819024795568446,
+              "chance_to_win": 0.9999999988882784
+            }
+          },
+          "metric_id": 1,
+          "conversions_timeseries": {
+            "points": [
+              {
+                "bucket": "2026-11-29T13:00:00+00:00",
+                "converted_identities": {
+                  "control": 892,
+                  "one_click": 1193
+                }
+              }
+            ],
+            "granularity": "hour"
+          }
+        },
+        {
+          "variants": {
+            "control": {
+              "n": 11190,
+              "sum": 982923.5,
+              "sum_squares": 104164317.75
+            },
+            "one_click": {
+              "n": 11189,
+              "sum": 2974304,
+              "sum_squares": 810499689
+            }
+          },
+          "inference": {
+            "one_click": {
+              "lift": 2.0262475400519175,
+              "ci_low": 1.9992640531553407,
+              "ci_high": 2.0532310269484944,
+              "chance_to_win": 0
+            }
+          },
+          "metric_id": 2,
+          "conversions_timeseries": null
+        },
+        {
+          "variants": {
+            "control": {
+              "n": 11190,
+              "sum": 260,
+              "sum_squares": 260
+            },
+            "one_click": {
+              "n": 11189,
+              "sum": 625,
+              "sum_squares": 625
+            }
+          },
+          "inference": {
+            "one_click": {
+              "lift": 1.404060993970727,
+              "ci_low": 1.0620723054245906,
+              "ci_high": 1.7460496825168632,
+              "chance_to_win": 4.440892098500626e-16
+            }
+          },
+          "metric_id": 3,
+          "conversions_timeseries": {
+            "points": [
+              {
+                "bucket": "2026-11-29T13:00:00+00:00",
+                "converted_identities": {
+                  "control": 260,
+                  "one_click": 625
+                }
+              }
+            ],
+            "granularity": "hour"
+          }
+        }
+      ],
+      "srm_p_value": null,
+      "exposures_timeseries": {
+        "points": [
+          {
+            "bucket": "2026-11-29T13:00:00+00:00",
+            "new_identities": {
+              "control": 11190,
+              "one_click": 11189
+            }
+          }
+        ],
+        "granularity": "hour"
+      }
+    },
+    "is_final": false
+  }
+}

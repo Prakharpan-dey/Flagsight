@@ -1,0 +1,75 @@
+{
+  "id": 4,
+  "feature": {
+    "id": 1,
+    "name": "checkout_flow",
+    "type": "MULTIVARIATE",
+    "initial_value": "control",
+    "multivariate_options": [
+      {
+        "id": 1,
+        "uuid": "2341423e-f4da-4dc1-aacd-2c7099a67eb7",
+        "type": "unicode",
+        "integer_value": null,
+        "string_value": "one_click",
+        "boolean_value": null,
+        "default_percentage_allocation": 0,
+        "key": "one_click"
+      }
+    ]
+  },
+  "name": "One-click checkout v4",
+  "hypothesis": "One-click checkout increases purchases by at least 20% without increasing request latency or errors.",
+  "status": "running",
+  "metrics": [
+    {
+      "id": 10,
+      "metric": 1,
+      "metric_name": "Purchase",
+      "aggregation": "occurrence",
+      "direction": "up",
+      "expected_direction": "increase",
+      "created_at": "2026-11-29T13:08:27.367891Z"
+    },
+    {
+      "id": 11,
+      "metric": 2,
+      "metric_name": "Latency guardrail (mean ms)",
+      "aggregation": "mean",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "created_at": "2026-11-29T13:08:27.367907Z"
+    },
+    {
+      "id": 12,
+      "metric": 3,
+      "metric_name": "Error guardrail",
+      "aggregation": "occurrence",
+      "direction": "down",
+      "expected_direction": "not_increase",
+      "created_at": "2026-11-29T13:08:27.367914Z"
+    }
+  ],
+  "experiment_rollout": {
+    "enabled": true,
+    "rollout_percentage": 100,
+    "feature_state_value": {
+      "type": "string",
+      "value": "control"
+    },
+    "multivariate_feature_state_values": [
+      {
+        "multivariate_feature_option": 1,
+        "percentage_allocation": 50
+      }
+    ],
+    "audience": {
+      "match": "any",
+      "segments": []
+    }
+  },
+  "created_at": "2026-11-29T13:08:27.364776Z",
+  "updated_at": "2026-11-29T13:08:27.746285Z",
+  "started_at": "2026-11-29T13:08:27.619051Z",
+  "ended_at": null
+}

@@ -18,7 +18,7 @@ import {
   flagsightMiddleware,
   instrumentFlagsmith,
   resolveEvaluation,
-  verdictFor,
+  identityBucket,
   type FlagLike,
   type FlagsmithClientLike,
 } from '../src/index.js';
@@ -97,12 +97,11 @@ describe('resolveEvaluation', () => {
 describe('request attribution and guardrails', () => {
   let tracked: Tracked[];
   let fs: ReturnType<typeof instrumentFlagsmith>;
-  let rand = 0;
 
   beforeEach(() => {
     const fake = fakeClient((id) => enrolled(id.startsWith('b') ? 'one_click' : 'control'));
     tracked = fake.tracked;
-    fs = instrumentFlagsmith(fake.client, { random: () => rand });
+    fs = instrumentFlagsmith(fake.client);
     spans.reset();
   });
 
@@ -165,13 +164,46 @@ describe('request attribution and guardrails', () => {
     expect(fake.tracked).toHaveLength(0);
   });
 
-  it('respects the guardrail sample rate', async () => {
+  it('samples guardrail events per identity, so a sampled user sends events for every request', async () => {
     const fake = fakeClient(() => enrolled('control'));
-    const sampled = instrumentFlagsmith(fake.client, { guardrails: { sampleRate: 0.1 }, random: () => 0.5 });
+    const sampled = instrumentFlagsmith(fake.client, { guardrails: { sampleRate: 0.5 } });
+    const ids = Array.from({ length: 40 }, (_, i) => 'user-' + i);
+    const inSample = ids.filter((id) => identityBucket(id) < 0.5);
+    for (const id of ids) {
+      for (let r = 0; r < 2; r++) {
+        const scope = createScope();
+        await runWithScope(scope, () => sampled.getExperimentFlag('f', id));
+        sampled.finalizeRequest(scope, { route: '/x', outcome: 'ok' });
+      }
+    }
+    expect(inSample.length).toBeGreaterThan(5);
+    expect(inSample.length).toBeLessThan(35);
+    expect(new Set(fake.tracked.map((t) => t.identifier))).toEqual(new Set(inSample));
+    expect(fake.tracked).toHaveLength(inSample.length * 2); // both requests of each sampled user
+    expect(() => instrumentFlagsmith(fake.client, { guardrails: { sampleRate: 2 } })).toThrow(RangeError);
+  });
+
+  it('sends the slow-request guardrail as 1 or 0 when a threshold is set', async () => {
+    const fake = fakeClient(() => enrolled('one_click'));
+    const slow = instrumentFlagsmith(fake.client, { guardrails: { slowThresholdMs: 250 } });
+    for (const ms of [120, 400]) {
+      const scope = createScope();
+      await runWithScope(scope, () => slow.getExperimentFlag('f', 'u1'));
+      slow.finalizeRequest(scope, { route: '/x', outcome: 'ok' }, scope.startTime + ms);
+    }
+    expect(fake.tracked.filter((t) => t.event === 'guardrail_slow').map((t) => t.value)).toEqual([0, 1]);
+  });
+
+  it('never uses a raw exposure value as a metric label', async () => {
+    const fake = fakeClient(() => enrolled('control'));
+    const local = instrumentFlagsmith(fake.client);
     const scope = createScope();
-    await runWithScope(scope, () => sampled.getExperimentFlag('f', 'u'));
-    sampled.finalizeRequest(scope, { route: '/x', outcome: 'ok' });
-    expect(fake.tracked).toHaveLength(0);
+    runWithScope(scope, () => {
+      local.trackExposureEvent('banner', { identifier: 'u', value: 'Hello, jane@example.com!' });
+      local.trackExposureEvent('layout', { identifier: 'u', value: 'grid_v2' });
+    });
+    expect(scope.evaluations.get('banner')?.variant).toMatch(/^v_[0-9a-f]{8}$/);
+    expect(scope.evaluations.get('layout')?.variant).toBe('grid_v2');
   });
 
   it('adds the semconv evaluation event to the active span', async () => {
@@ -248,19 +280,5 @@ describe('express middleware', () => {
     expect(errors[0].attributes['feature_flag.result.variant']).toBe('one_click');
     expect(tracked.filter((t) => t.event === 'guardrail_error').map((t) => t.identifier)).toEqual(['b2']);
     expect(tracked.filter((t) => t.event === 'guardrail_latency_ms')).toHaveLength(3);
-  });
-});
-
-describe('verdicts', () => {
-  it('never calls a result whose interval crosses zero a win', () => {
-    expect(verdictFor('goal', { lift: 0.149, ci_low: -0.141, ci_high: 0.44, chance_to_win: 0.84 })).toBe('inconclusive');
-    expect(verdictFor('goal', { lift: 0.3, ci_low: 0.1, ci_high: 0.5, chance_to_win: 0.99 })).toBe('winning');
-  });
-  it('fails a guardrail that clearly got worse', () => {
-    expect(verdictFor('guardrail', { lift: 0.302, ci_low: 0.291, ci_high: 0.313, chance_to_win: 0 })).toBe('failing');
-    expect(verdictFor('guardrail', undefined)).toBe('collecting data');
-  });
-  it('calls a guardrail whose interval crosses zero holding (no evidence of harm)', () => {
-    expect(verdictFor('guardrail', { lift: 0.01, ci_low: -0.001, ci_high: 0.02, chance_to_win: 0.04 })).toBe('holding');
   });
 });
