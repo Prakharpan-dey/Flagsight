@@ -17,6 +17,7 @@
     "doctor": "tsx scripts/doctor.ts",
     "build": "npm run build -w @flagsight/flagsmith-otel",
     "test": "npm test -w @flagsight/flagsmith-otel",
+    "pretypecheck": "npm run build",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "demo": "npm run dev -w checkout-demo",
     "demo:fixed": "npm run dev -w checkout-demo -- --fixed",
