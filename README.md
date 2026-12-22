@@ -22,6 +22,7 @@ Flagsmith Experimentation tells you which variant wins on a business metric. It 
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Using Flagsight in your app](#using-flagsight-in-your-app)
+- [Promotion gate](#promotion-gate)
 - [Reference](#reference)
 - [Self-hosted Flagsmith notes](#self-hosted-flagsmith-notes)
 - [Design decisions](#design-decisions)
@@ -32,24 +33,26 @@ Flagsmith Experimentation tells you which variant wins on a business metric. It 
 
 ## Why
 
-An experiment reports that one-click checkout wins: **+46% purchases, 100% chance to beat control**. The same variant is **+196% slower on average and fails 2.5× as often**, but nothing in the experiment says so, because the experiment only sees the business metric and your dashboards don't know which request belonged to which variant.
+An experiment reports that one-click checkout wins: **+34% purchases, 100% chance to beat control**. The same variant is **three times slower on average, and more than twice as many of its users hit an error**. Nothing on the experiment page says so, because it shows only the business metric, and your dashboards don't know which request belonged to which variant.
 
-Flagsight measures speed and reliability per variant and feeds them into the experiment as guardrail metrics. This is the report for that experiment, computed by Flagsmith:
+Flagsight measures speed and reliability per variant, feeds them into the experiment as guardrail metrics, and gives you one command to run before the variant goes to 100%. Flagsmith computes the statistics; Flagsight applies your tolerance:
 
 ```
+$ flagsight gate
+
 [PRIMARY] Purchase  (occurrence, expected: increase)
-    control      n=2584  value=0.082
-    one_click    n=2448  value=0.119  lift +46.1%  95% CI [+21.5%, +70.7%]  chance to beat control 100%  → WINNING
+    control      n=11190  value=0.080
+    one_click    n=11189  value=0.107  lift +33.8%  95% CI [+22.7%, +44.8%]  chance to beat control 100%  → WINNING
 
 [GUARDRAIL] Latency guardrail (mean ms)  (mean, expected: not increase)
-    control      n=2584  value=92.130
-    one_click    n=2448  value=273.092  lift +196.4%  95% CI [+191.3%, +201.5%]  chance to beat control 0%  → FAILING
+    control      n=11190  value=87.839
+    one_click    n=11189  value=265.824  lift +202.6%  95% CI [+199.9%, +205.3%]  chance to beat control 0%  → FAIL (margin 5%)
 
 [GUARDRAIL] Error guardrail  (occurrence, expected: not increase)
-    control      n=2584  value=0.022
-    one_click    n=2448  value=0.057  lift +153.0%  95% CI [+76.7%, +229.2%]  chance to beat control 0%  → FAILING
+    control      n=11190  value=0.023
+    one_click    n=11189  value=0.056  lift +140.4%  95% CI [+106.2%, +174.6%]  chance to beat control 0%  → FAIL (margin 1.00 points)
 
-⚠  Guardrail failing: Latency guardrail (mean ms), Error guardrail. Do not roll out on the primary metric alone.
+Gate: FAIL        (exit code 1)
 ```
 
 The numbers come from the bundled demo, which uses simulated traffic (see [About the demo](#about-the-demo)).
@@ -63,7 +66,7 @@ The numbers come from the bundled demo, which uses simulated traffic (see [About
 | **Grafana dashboard** | p95 latency, error rate and traffic split by variant; Flagsmith's verdict for every metric, guardrails included; traces filtered by variant; flag changes as annotations. Works for any flag through template variables. |
 | **Variant-scoped alerts** | "Variant p95 > 1.25× control" and "variant error rate > 2× control", wired to Flagsmith Feature Health. |
 | **End-to-end traces** | Flagsmith's server exports OpenTelemetry too, so one trace runs from your request through the flag evaluation into Flagsmith's own API span and SQL queries. |
-| **`flagsight report`** | A CLI that prints every metric's verdict and exits with code 1 when a guardrail is failing, so it can gate a CI pipeline. |
+| **Promotion gate** | `flagsight gate` decides whether a variant may go to 100%, using a tolerance margin per guardrail and a required minimum sample and runtime. Too little data is "not decidable yet", never a pass. Exit codes make it usable in CI. |
 | **Reproducible stack** | Self-hosted Flagsmith (pinned to 2.294.0), OpenTelemetry Collector, Tempo, Prometheus and Grafana in one Compose project, plus an idempotent bootstrap script and a `doctor` command. |
 
 A firing alert marks the flag Unhealthy in Flagsmith's features list:
@@ -100,7 +103,7 @@ flowchart LR
 
 This starts the full stack and a demo shop with a running experiment. It takes about two minutes from a clean state once the Docker images are downloaded.
 
-**Requirements:** Docker with Compose 2.24 or later (about 3 GB of free memory), Node.js 20 or later, and free ports 3000, 3001, 3200, 4317, 4318, 8000, 8001 and 9595.
+**Requirements:** Docker with Compose 2.24 or later (about 3 GB of free memory), Node.js 20 or later, and free ports 3000, 3001, 3200, 4317, 4318, 8000, 8001 and 9090.
 
 ```bash
 git clone https://github.com/Prakharpan-dey/Flagsight.git
@@ -128,7 +131,8 @@ npm run loadgen -- --minutes 4     # sustained traffic, so the alerts can fire
 |---|---|---|
 | Grafana | http://localhost:3000/d/flagsight | p95 and errors by variant, Flagsmith's verdict table, traces. Anonymous viewing works; the admin login is `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env` (default `flagsight`). |
 | Flagsmith | http://localhost:8000 | The experiment "One-click checkout v1", running. After about two minutes of sustained load, `checkout_flow` shows an **Unhealthy** badge. The login is in `.flagsight/admin.env`. |
-| Terminal | `npm run report -- --refresh` | Every metric's verdict from Flagsmith, guardrails included. Flagsmith allows one refresh every 5 minutes. |
+| Terminal | `npm run report -- --refresh` | Every metric's verdict, guardrails included. Flagsmith allows one refresh every 5 minutes. |
+| Terminal | `npm run gate` | The promotion decision against `examples/checkout-demo/flagsight.config.yml`. The demo needs 500 shoppers per arm and 10 minutes of runtime; until then it answers "not decidable yet". |
 
 Run `npm run doctor` at any point: it checks every connection and the common wiring mistakes, and says how to fix what it finds.
 
@@ -141,22 +145,25 @@ The demo's `one_click` variant has an N+1 problem: it runs one fraud check per c
 npm run bootstrap -- --new-experiment   # ends the current experiment and starts a new one
 npm run demo:fixed
 npm run loadgen -- --minutes 4
-npm run report -- --refresh
+npm run gate -- --refresh               # once the experiment is 10 minutes old
 ```
 
 Results from three experiments of about 4,800 simulated shoppers each:
 
-| Experiment | one_click change | Purchase (primary) | Latency guardrail | Error guardrail |
+| Experiment | one_click change | Purchase (primary) | Latency (5% margin) | Errors |
 |---|---|---|---|---|
-| v1 | original (N+1 checks) | **+46%**, winning | **+196%**, failing | **+153%**, failing |
-| v2 | checks batched only | **+52%**, winning | **+77%**, failing | −17%, holding |
-| v3 | one batched check, parallel with payment | **+63%**, winning | **+1.0%** [−0.1%, +2.0%], holding | −11%, holding |
+| v1 | original (N+1 checks) | **+46%**, winning | **+196%**, fail | **+153%**, fail |
+| v2 | checks batched only | **+52%**, winning | **+77%**, fail | −17% |
+| v3 | one batched check, parallel with payment | **+63%**, winning | **+1.0%** [−0.1%, +2.0%], pass | −11% [−48%, +26%], see below |
 
-Batching alone was not enough: a check that control doesn't have was still on the critical path. Only v3 is safe to roll out, and with it both alerts resolve and Feature Health returns to **Healthy**. "Holding" means the guardrail's credible interval crosses zero, so there is no evidence of harm.
+Batching alone was not enough: a check that control doesn't have was still on the critical path. In v3 latency is inside its margin.
+
+The v3 error result shows why the margin matters. Its interval is wide because errors are rare. Under a 5% relative margin that is "not decidable yet". The demo's config allows 1 percentage point more users with errors, and v3 is inside that, so the gate passes.
 
 ### Stopping and troubleshooting
 
 - Stop the stack with `npm run stack:down`. To delete all data as well, run `docker compose -f deploy/docker-compose.yml down -v`.
+- If Prometheus can't bind its port, set `PROMETHEUS_PORT` to a free one before `npm run stack:up`. Windows reserves port ranges that change after a reboot.
 - If `npm run demo` reports that the port is in use, an earlier demo is still running. Stop it, or set `PORT=3002` (and `DEMO_URL=http://localhost:3002` for `loadgen`).
 
 ### About the demo
@@ -208,14 +215,17 @@ Call `getExperimentFlag` where the user actually sees the variant. It records an
 
 ### Attach the guardrails to your experiment
 
-Create two metrics in Flagsmith and attach them to the experiment after your goal metric (the first metric attached is the primary one):
+Create these metrics in Flagsmith and attach them to the experiment after your goal metric (the first metric attached is the primary one):
 
 | Metric | Event | Aggregation | Expected direction |
 |---|---|---|---|
 | Latency guardrail | `guardrail_latency_ms` | Mean | Should not increase |
 | Error guardrail | `guardrail_error` | Occurrence | Should not increase |
+| Slow-request rate (optional) | `guardrail_slow` | Mean | Should not increase |
 
 Metrics can be added to a running experiment.
+
+The slow-request rate covers tail latency. Flagsmith can't compute percentiles, so set `guardrails.slowThresholdMs` and Flagsight reports whether each request was slower than that. The metric is then each user's share of slow requests.
 
 ### Publish experiment results as metrics (optional)
 
@@ -227,12 +237,63 @@ import { metrics } from '@opentelemetry/api';
 
 startResultsExporter({
   apiUrl: 'http://localhost:8000/api/v1/',
-  apiKey: process.env.FLAGSMITH_ADMIN_API_KEY!,   // organisation API key
+  apiKey: process.env.FLAGSMITH_API_KEY!,         // organisation API key that can read experiments
   environmentKey: process.env.FLAGSMITH_ENVIRONMENT_KEY!,
   flag: 'checkout_flow',
   meter: metrics.getMeter('my-app'),
 });
 ```
+
+Run it in one process rather than in every replica: it holds an API key and asks Flagsmith to recompute results.
+
+## Promotion gate
+
+`flagsight gate` answers one question, once: may this variant go to 100%?
+
+```bash
+export FLAGSMITH_API_URL=http://localhost:8000/api/v1/
+export FLAGSMITH_API_KEY=...            # an organisation key that can read experiments
+export FLAGSMITH_ENVIRONMENT_KEY=...
+flagsight gate --refresh
+```
+
+Put the criteria in `flagsight.config.yml`, so they are reviewed like code and agreed before the result is known:
+
+```yaml
+experiment: { flag: checkout_flow }
+
+required:                 # the decision point; both are mandatory
+  min_exposures: 500      # users per arm
+  min_runtime: 7d         # at least a full weekly cycle
+
+defaults:
+  margin: 5%              # a guardrail may get at most 5% worse
+  max_age: 2h             # older results are stale
+
+metrics:                  # keyed by the metric's name in Flagsmith
+  "Latency guardrail": { margin: 3% }
+  "Error guardrail": { margin: { absolute: 0.01 } }   # at most 1 percentage point more users with an error
+```
+
+**How a guardrail is judged.** The margin is compared with Flagsmith's 95% credible interval on the change:
+
+| Interval | Verdict |
+|---|---|
+| Entirely within the margin | **pass**, even if it is a small, certain regression |
+| Entirely beyond the margin | **fail** |
+| Straddling the margin | **inconclusive**: collect more data |
+
+**Exit codes**
+
+| Code | Status | Meaning |
+|---|---|---|
+| 0 | pass | Every guardrail is within its margin. |
+| 1 | fail | At least one guardrail is beyond its margin. |
+| 2 | error | Usage, configuration or API error, or no guardrails attached. |
+| 3 | undecidable | Too early, too few users, stale results, or an inconclusive guardrail. |
+| 4 | srm | Sample ratio mismatch: the traffic split is broken, so nothing can be trusted. |
+
+**Use it at the decision point, not on every pull request.** The experiment runs in production, and checking again and again until the answer is green defeats the statistics. Before the minimum sample and runtime the gate won't answer, even if a guardrail looks bad. With `--state <file>`, a fail stays a fail until the config changes. [docs/examples/guardrail-gate.yml](docs/examples/guardrail-gate.yml) is a GitHub Actions workflow to start from.
 
 ## Reference
 
@@ -245,9 +306,11 @@ startResultsExporter({
 | `flags` | all flags | Allow-list of flag keys to attribute. |
 | `environment` | none | Environment name or key, recorded as `feature_flag.set.id`. |
 | `guardrails.enabled` | `true` | Send guardrail events for enrolled identities. |
-| `guardrails.sampleRate` | `1` | Fraction of requests that send guardrail events. Lower it in production to reduce event volume. |
+| `guardrails.sampleRate` | `1` | Fraction of users whose requests send guardrail events. Lower it in production to reduce event volume. Users are chosen by a stable hash, so a sampled user sends all their events. |
 | `guardrails.latencyEvent` | `guardrail_latency_ms` | Event name for request latency (milliseconds). |
 | `guardrails.errorEvent` | `guardrail_error` | Event name for failed requests. |
+| `guardrails.slowThresholdMs` | off | Requests slower than this count as slow. Setting it turns on the slow-request event. |
+| `guardrails.slowEvent` | `guardrail_slow` | Event name for the slow-request guardrail (1 or 0 per request). |
 | `maxVariantsPerFlag` | `10` | Further variants are reported as `__other__`. |
 | `maxFlags` | `50` | Further flags are ignored for metrics. |
 | `durationBuckets` | dense 5 ms to 5 s | Histogram bucket boundaries, in seconds. |
@@ -269,25 +332,32 @@ Identities outside the experiment's rollout are labelled `__not_enrolled__`.
 | `flagsmith_variant_errors_total` | Counter | Failed requests (5xx or thrown errors) per variant. |
 | `flagsmith_evaluations_total` | Counter | Flag evaluations per variant, for checking the traffic split. |
 | `flagsmith_experiment_{lift,ci_low,ci_high,chance_to_win,verdict}` | Gauge | Flagsmith's results per metric and variant (from `startResultsExporter`). |
+| `flagsmith_experiment_results_age_seconds` | Gauge | Time since Flagsmith last computed the results. |
 
 Labels are flag key, variant, route, outcome and in-experiment. User ids and raw flag values are never used as labels.
 
 ### CLI
 
 ```
-flagsight report [--flag <name>] [--experiment <id>] [--refresh] [--json]
+flagsight report [options]    print every metric and what the gate would say (exits 0, or 2 on errors)
+flagsight gate   [options]    decide, with the exit codes above
 ```
 
-| Flag | Description |
+| Option | Description |
 |---|---|
-| `--flag` | Report the running (or latest) experiment for this flag. Defaults to `FLAGSIGHT_FLAG`. |
-| `--experiment` | Report a specific experiment by id. |
-| `--refresh` | Ask Flagsmith to recompute results first (allowed once every 5 minutes). |
-| `--json` | Print the report as JSON. |
+| `--flag <name>` | Use this flag's running experiment, or its latest one. Defaults to the config file, then `FLAGSIGHT_FLAG`. |
+| `--experiment <id>` | Use a specific experiment. |
+| `--config <file>` | Config file. Defaults to `flagsight.config.yml`, `.yaml` or `.json` in the current directory. |
+| `--refresh` | Ask Flagsmith to recompute first, and wait for the new results (once every 5 minutes). |
+| `--wait <2m>` | How long `--refresh` waits. |
+| `--json` | Print JSON. |
+| `--min-exposures`, `--min-runtime`, `--max-age`, `--default-margin` | Override the config file. |
+| `--on-inconclusive pass` | Exit 0 instead of 3 when the result is not decidable yet. |
+| `--state <file>` | Record each gate run, and keep a fail until the config changes. |
 
-Environment: `FLAGSMITH_ADMIN_API_KEY` (organisation API key), `FLAGSMITH_ENVIRONMENT_KEY`, and optionally `FLAGSMITH_API_URL` (default `http://localhost:8000/api/v1/`). The command exits with code 1 when any guardrail is failing.
+The CLI needs `FLAGSMITH_API_URL`, `FLAGSMITH_ENVIRONMENT_KEY` and `FLAGSMITH_API_KEY` (`FLAGSMITH_ADMIN_API_KEY` also works). In GitHub Actions, `gate` adds a table to the job summary.
 
-Verdicts: a goal metric is **winning** or **losing** only when the chance to beat control is above 95% (or below 5%) and the 95% credible interval doesn't cross zero; otherwise it is **inconclusive**. A guardrail is **failing**, **passing** or, when the interval crosses zero, **holding**.
+A goal metric is reported as **winning** or **losing** only when its chance to beat control is above 95% or below 5% and its interval doesn't cross zero. Goals never affect the gate.
 
 ### Environment variables
 
@@ -301,6 +371,7 @@ Verdicts: a goal metric is **winning** or **losing** only when the chance to bea
 | `FLAGSMITH_ADMIN_API_KEY` | demo, CLI | Organisation API key, used to read experiment results. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | demo | OpenTelemetry Collector, default `http://localhost:4318`. |
 | `GRAFANA_ADMIN_PASSWORD` | stack | Grafana admin password, default `flagsight`. |
+| `PROMETHEUS_PORT` | stack, `doctor` | Prometheus port on your machine, default `9090`. Set it in your shell. |
 
 ## Self-hosted Flagsmith notes
 
@@ -319,6 +390,8 @@ The stack uses open-source Flagsmith 2.294.0 from Flagsmith's own `docker-compos
 - **Exposure points only.** Flagsight wraps `getExperimentFlag` and `trackExposureEvent`, the moments a user actually experiences a variant. The middleware never evaluates flags.
 - **Counted once.** Express emits both `finish` and `close`; a per-request guard records each request exactly once. Aborted requests are counted but kept out of latency, errors and guardrails.
 - **Bounded cardinality.** At most 10 variants per flag and 50 flags, and no ids or values as labels.
+- **Flagsmith is the judge.** Flagsight never computes its own statistics, so its verdict can't disagree with the numbers in Flagsmith. It only compares Flagsmith's interval with your margin.
+- **Fail closed.** Missing data, API errors, unexpected responses and a broken traffic split each have their own non-zero exit code. None of them can look like a pass.
 - **Conservative verdicts.** A result whose credible interval crosses zero is never called a win. An A/A test (identical variants) on this stack produced a 73% "winner" banner with an interval of −42% to +22%.
 - **Variant-scoped alerts.** Each rule compares a variant with control on the same flag, so one version's errors can't mask or block another's.
 - **A person decides.** Alerts mark the flag unhealthy and never switch it off. A running experiment locks its flag, and changing traffic mid-test invalidates the statistics.
@@ -329,14 +402,17 @@ The stack uses open-source Flagsmith 2.294.0 from Flagsmith's own `docker-compos
 
 - Node.js and Express only. The core is framework-independent, so other adapters are small.
 - No metric-to-trace exemplars: the OpenTelemetry JS SDK doesn't support them yet ([open-telemetry/opentelemetry-js#5147](https://github.com/open-telemetry/opentelemetry-js/issues/5147)). Use the dashboard's trace table instead.
-- Flagsmith judges latency as a mean per user; tail latency (p95) is covered by Grafana and its alert.
+- Flagsmith judges latency as a mean per user and can't compute percentiles. Use the slow-request guardrail for the tail; p95 is in Grafana.
+- The gate relies on Flagsmith's experiments API, which is in beta. It has been run against self-hosted 2.294.0 only, not Flagsmith Cloud.
 - Flagsmith experiments require remote evaluation, so each evaluation is an API call. Its cost shows in the trace.
 
 **Roadmap**
 
 - [ ] Publish `@flagsight/flagsmith-otel` to npm
 - [ ] Fastify and Koa adapters
-- [ ] GitHub Action that gates pull requests on `flagsight report`
+- [ ] Verify Flagsmith Cloud
+- [ ] Attribute flags read through `getIdentityFlags`
+- [ ] Packaged GitHub Action for the promotion gate
 - [ ] OpenFeature hook adapter
 - [ ] Exemplars, once the OpenTelemetry JS SDK supports them
 - [ ] Propagate the variant to downstream services through baggage
@@ -345,7 +421,7 @@ The stack uses open-source Flagsmith 2.294.0 from Flagsmith's own `docker-compos
 
 ```bash
 npm install
-npm test             # vitest: attribution, isolation, count-once, guardrails, cardinality, verdicts
+npm test             # builds, then runs unit tests, recorded Flagsmith responses, and the real CLI
 npm run typecheck
 npm run build
 ```
