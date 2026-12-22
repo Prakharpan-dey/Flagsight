@@ -1,0 +1,65 @@
+# Runs the whole stack against the pinned self-hosted Flagsmith and checks that the gate catches the demo's
+# regression end to end. It catches changes in Flagsmith's beta experiments API early. Slow (about 10 minutes),
+# so it runs weekly and on demand rather than on every pull request.
+name: Contract
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start Flagsmith and the observability stack
+        run: npm run stack:up
+      - name: Wait for Flagsmith
+        run: |
+          for i in $(seq 1 90); do
+            curl -fsS http://localhost:8000/health/liveness/ > /dev/null && exit 0
+            sleep 4
+          done
+          docker compose -f deploy/docker-compose.yml logs flagsmith | tail -50
+          exit 1
+      - name: Configure Flagsmith (flag, metrics, experiment)
+        run: npm run bootstrap
+      - name: Start the demo shop
+        # An empty admin key turns off the demo's results exporter. It would otherwise ask Flagsmith for a refresh
+        # before any traffic, and Flagsmith allows only one refresh every 5 minutes.
+        env:
+          FLAGSMITH_ADMIN_API_KEY: ''
+        run: |
+          nohup npm run demo > demo.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:3001/api/products > /dev/null && exit 0; sleep 2; done
+          cat demo.log
+          exit 1
+      - name: Send simulated shoppers
+        run: npm run loadgen -- --users 1500
+      - name: Let the SDK flush its events
+        run: sleep 20
+      - name: The gate must fail on the regression (exit 1)
+        run: |
+          set +e
+          npm run gate --silent -- --refresh --wait 4m --min-runtime 1m --min-exposures 200 --json > gate.json
+          code=$?
+          set -e
+          cat gate.json
+          if [ "$code" -ne 1 ]; then echo "expected exit 1 (guardrail fails), got $code"; exit 1; fi
+          node -e "const g = require('./gate.json').gate; if (!g.checks.some(c => c.metric.startsWith('Latency') && c.verdict === 'fail')) process.exit(1)"
+      - name: Logs on failure
+        if: failure()
+        run: |
+          cat demo.log || true
+          docker compose -f deploy/docker-compose.yml logs --tail 100 flagsmith flagsmith-task-processor || true

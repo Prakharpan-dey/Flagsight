@@ -1,0 +1,45 @@
+# Example: a promotion gate for a Flagsmith experiment. Copy to .github/workflows/ in your repository.
+#
+# Run it once, at the decision point, before the winning variant goes to 100%: manually (workflow_dispatch),
+# or as a required step in the job that promotes the flag. It is not a pull-request check: the experiment
+# runs in production, and re-running a red gate until it turns green defeats it.
+#
+# Secrets: FLAGSMITH_API_KEY (an organisation key that can read experiments; avoid an admin key),
+#          FLAGSMITH_ENVIRONMENT_KEY.
+# Config:  flagsight.config.yml at the repository root (margins and the decision point, reviewed in PRs).
+name: Experiment promotion gate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Keeps a FAIL sticky across runs. Restore and save are separate steps because the combined
+      # actions/cache step does not save when the job fails, which is exactly when it matters here.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .flagsight-state.json
+          key: flagsight-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: flagsight-gate-
+      - name: Flagsight gate
+        env:
+          FLAGSMITH_API_URL: https://api.flagsmith.com/api/v1/ # or your self-hosted URL
+          FLAGSMITH_API_KEY: ${{ secrets.FLAGSMITH_API_KEY }}
+          FLAGSMITH_ENVIRONMENT_KEY: ${{ secrets.FLAGSMITH_ENVIRONMENT_KEY }}
+        # Exit codes: 0 pass, 1 a guardrail fails, 2 error, 3 not decidable yet, 4 sample ratio mismatch.
+        # A summary table is added to the job page.
+        run: npx --yes @flagsight/flagsmith-otel@0.2 gate --refresh --state .flagsight-state.json
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .flagsight-state.json
+          key: flagsight-gate-${{ github.run_id }}-${{ github.run_attempt }}

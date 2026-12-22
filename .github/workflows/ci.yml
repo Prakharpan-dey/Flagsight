@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      # Builds the package first (pretest), then runs unit, results-reader and black-box CLI tests.
+      - run: npm test
+
+  package:
+    name: Package checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Lint package.json and exports
+        run: npx --yes publint@0.3.12 packages/flagsmith-otel
+      - name: Install the packed tarball and load it with require, import and the CLI
+        run: |
+          cd packages/flagsmith-otel
+          TARBALL="$(npm pack --silent | tail -1)"
+          SMOKE="$(mktemp -d)"
+          mv "$TARBALL" "$SMOKE/"
+          cd "$SMOKE"
+          npm init -y > /dev/null
+          npm install --silent "./$TARBALL" @opentelemetry/api@1
+          node -e "const m = require('@flagsight/flagsmith-otel'); if (typeof m.evaluateGate !== 'function') process.exit(1)"
+          node --input-type=module -e "import { evaluateGate } from '@flagsight/flagsmith-otel'; if (typeof evaluateGate !== 'function') process.exit(1)"
+          npx flagsight --help
