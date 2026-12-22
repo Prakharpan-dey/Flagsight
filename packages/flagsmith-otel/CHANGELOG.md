@@ -24,6 +24,8 @@ The gate can no longer pass by mistake, and guardrails are judged with a toleran
 - Unexpected API response shapes were accepted silently; they are now errors.
 - `trackExposureEvent` used the raw exposure value as a metric label; non-key values are now hashed.
 
+- The sample ratio check never ran for rollout experiments: Flagsmith 2.294 returns no `srm_p_value` for them, because it tests against the environment default split. Flagsight now tests the traffic against the experiment's rollout itself. When the check can't run, the gate prints a warning (`warnings` in `--json`) instead of skipping it silently.
+
 ### Added
 
 - `flagsight.config.yml`: experiment, required minimums, default and per-metric margins (relative like `5%`, or absolute like `{ absolute: 0.01 }` for rates), maximum result age, SRM threshold. Unknown keys are rejected.

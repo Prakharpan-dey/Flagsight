@@ -293,6 +293,8 @@ metrics:                  # keyed by the metric's name in Flagsmith
 | 3 | undecidable | Too early, too few users, stale results, or an inconclusive guardrail. |
 | 4 | srm | Sample ratio mismatch: the traffic split is broken, so nothing can be trusted. |
 
+**How the traffic split is checked.** Flagsight compares the users in each arm with the experiment's rollout (a chi-squared test, threshold `srm_threshold`, default 0.001). It doesn't rely on Flagsmith's `srm_p_value`, which is empty for rollout experiments in 2.294. If the rollout is no longer available, for example after a newer experiment replaced it, the check can't run: the gate prints a warning and decides on the guardrails alone. Changing the split while an experiment runs also looks like a mismatch, so start a new experiment instead.
+
 **Use it at the decision point, not on every pull request.** The experiment runs in production, and checking again and again until the answer is green defeats the statistics. Before the minimum sample and runtime the gate won't answer, even if a guardrail looks bad. With `--state <file>`, a fail stays a fail until the config changes. [docs/examples/guardrail-gate.yml](docs/examples/guardrail-gate.yml) is a GitHub Actions workflow to start from.
 
 ## Reference
