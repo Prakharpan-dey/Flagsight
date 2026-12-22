@@ -58,6 +58,8 @@ jobs:
           cat gate.json
           if [ "$code" -ne 1 ]; then echo "expected exit 1 (guardrail fails), got $code"; exit 1; fi
           node -e "const g = require('./gate.json').gate; if (!g.checks.some(c => c.metric.startsWith('Latency') && c.verdict === 'fail')) process.exit(1)"
+          # The traffic split must have been checked against the experiment's rollout, not skipped.
+          node -e "const r = require('./gate.json').report; if (r.split?.source !== 'rollout' || typeof r.srmPValue !== 'number') { console.error('traffic split not checked', r.split); process.exit(1); }"
       - name: Logs on failure
         if: failure()
         run: |
